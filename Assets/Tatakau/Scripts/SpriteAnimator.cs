@@ -1,21 +1,22 @@
 using UnityEngine;
 
 /// <summary>
-/// Animador de sprites por estados (quieto, caminar, salto). En el salto elige el frame según la
+/// Animador de sprites por estados (quieto, caminar, salto, cubrirse). En el salto elige el frame según la
 /// velocidad vertical. Si un estado tiene un solo frame, aplica una animación procedural
 /// (respiración / rebote) para que el personaje no se vea estático.
 /// </summary>
 [RequireComponent(typeof(SpriteRenderer))]
 public class SpriteAnimator : MonoBehaviour
 {
-    public enum Estado { Quieto, Caminar, Salto }
+    public enum Estado { Quieto, Caminar, Salto, Cubrirse }
 
     public Sprite[] quieto = new Sprite[0];
     public Sprite[] caminar = new Sprite[0];
     public Sprite[] salto = new Sprite[0];
-    [Header("Poses de ataque")]
+    [Header("Poses de combate")]
     public Sprite golpe;
     public Sprite patada;
+    public Sprite cubrirse;
     /// <summary>Si tiene valor, se muestra este sprite en lugar de la animación (lo usa el Fighter al atacar).</summary>
     [HideInInspector] public Sprite forzado;
     public float fpsQuieto = 8f;
@@ -48,6 +49,24 @@ public class SpriteAnimator : MonoBehaviour
         {
             sr.sprite = forzado;
             transform.localScale = escalaBase;
+            return;
+        }
+
+        if (estado == Estado.Cubrirse)
+        {
+            if (cubrirse != null)
+            {
+                sr.sprite = cubrirse;
+                float sDef = Mathf.Sin(t * 4f) * 0.015f;
+                transform.localScale = new Vector3(escalaBase.x * (1f + sDef * 0.5f), escalaBase.y * (1f - sDef), escalaBase.z);
+            }
+            else if (Tiene(quieto))
+            {
+                // Respaldo procedural si no hay sprite de defensa: postura agachada y firme
+                sr.sprite = quieto[0];
+                float sDef = Mathf.Sin(t * 5f) * 0.015f;
+                transform.localScale = new Vector3(escalaBase.x * (1.06f + sDef), escalaBase.y * (0.90f - sDef), escalaBase.z);
+            }
             return;
         }
 

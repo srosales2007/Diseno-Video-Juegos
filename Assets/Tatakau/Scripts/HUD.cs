@@ -20,6 +20,9 @@ public class HUD : MonoBehaviour
     [Header("Textos")]
     public Text nombre1;
     public Text nombre2;
+    public Text puntaje1;
+    public Text puntaje2;
+    public Text textoNivel;
     public Text textoTiempo;
     public Text textoMensaje;
     public Text textoAyuda;
@@ -55,6 +58,9 @@ public class HUD : MonoBehaviour
         Rellenar(retraso2, retrasoV2, true);
         ColorVida(vida1, p1);
         ColorVida(vida2, p2);
+
+        if (puntaje1) puntaje1.text = "PTS: " + jugador1.Puntaje;
+        if (puntaje2) puntaje2.text = "PTS: " + jugador2.Puntaje;
 
         AnimarMensaje();
     }
@@ -98,6 +104,11 @@ public class HUD : MonoBehaviour
     {
         if (nombre1) nombre1.text = n1.ToUpper();
         if (nombre2) nombre2.text = n2.ToUpper();
+    }
+
+    public void ConfigurarNivel(string etiqueta)
+    {
+        if (textoNivel) textoNivel.text = etiqueta;
     }
 
     public void ActualizarTiempo(float segundos)

@@ -10,14 +10,15 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Construye todo el proyecto con un clic: Tools > Construir Tatakau.
-/// Configura la importación de sprites, crea capas, materiales, prefabs, las dos escenas
-/// (menú y laboratorio) con su interfaz, y registra las escenas en Build Settings.
+/// Configura la importación de sprites, crea capas, materiales, prefabs, las escenas
+/// (menú, laboratorio y favela) con su interfaz y audio, y registra las escenas en Build Settings.
 /// Se puede volver a ejecutar cuando se quiera: regenera escenas y prefabs.
 /// </summary>
 public static class TatakauBuilder
 {
     const string Raiz = "Assets/Tatakau";
     const string RutaSprites = Raiz + "/Sprites";
+    const string RutaAudio = Raiz + "/Audio";
     const string RutaEscenas = Raiz + "/Scenes";
     const string RutaPrefabs = Raiz + "/Prefabs";
     const string RutaMateriales = Raiz + "/Materials";
@@ -33,40 +34,51 @@ public static class TatakauBuilder
     [MenuItem("Tools/Construir Tatakau")]
     public static void Construir()
     {
-        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
 
         fuente = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        foreach (var carpeta in new[] { RutaEscenas, RutaPrefabs, RutaMateriales }) Directory.CreateDirectory(carpeta);
+        foreach (var carpeta in new[] { RutaEscenas, RutaPrefabs, RutaMateriales, RutaAudio }) Directory.CreateDirectory(carpeta);
         AssetDatabase.Refresh();
 
         int capaSuelo = AsegurarCapa("Suelo");
         int capaLuchador = AsegurarCapa("Luchador");
 
-        foreach (var hoja in new[] { "Erland_Idle", "Erland_Walk", "Erland_Jump", "Kenji_Idle" })
+        foreach (var hoja in new[] { "Erland_Idle", "Erland_Walk", "Erland_Jump", "Kenji_Idle", "Kenji_Walk", "Kenji_Jump" })
             ImportarTira($"{RutaSprites}/Personajes/{hoja}.png");
         ImportarFondo($"{RutaSprites}/Escenarios/Laboratorio.png");
-        foreach (var pose in new[] { "Erland_Golpe", "Erland_Patada", "Kenji_Golpe", "Kenji_Patada" })
+        ImportarFondo($"{RutaSprites}/Escenarios/Favela.png");
+        ImportarPlataforma($"{RutaSprites}/Escenarios/Plataforma.png");
+        foreach (var pose in new[] { "Erland_Golpe", "Erland_Patada", "Erland_Cubrirse", "Kenji_Golpe", "Kenji_Patada", "Kenji_Cubrirse" })
             ImportarPose($"{RutaSprites}/Personajes/{pose}.png");
 
         var sinFriccion = MaterialSinFriccion();
 
         var erland = CrearPrefabLuchador("Erland", true, Cargar("Erland_Idle"), Cargar("Erland_Walk"), Cargar("Erland_Jump"),
-            CargarPose("Erland_Golpe"), CargarPose("Erland_Patada"), capaSuelo, capaLuchador, sinFriccion, false);
-        var kenji = CrearPrefabLuchador("Kenji", false, Cargar("Kenji_Idle"), null, null,
-            CargarPose("Kenji_Golpe"), CargarPose("Kenji_Patada"), capaSuelo, capaLuchador, sinFriccion, true);
+            CargarPose("Erland_Golpe"), CargarPose("Erland_Patada"), CargarPose("Erland_Cubrirse"), capaSuelo, capaLuchador, sinFriccion, false);
+        var kenji = CrearPrefabLuchador("Kenji", false, Cargar("Kenji_Idle"), Cargar("Kenji_Walk"), Cargar("Kenji_Jump"),
+            CargarPose("Kenji_Golpe"), CargarPose("Kenji_Patada"), CargarPose("Kenji_Cubrirse"), capaSuelo, capaLuchador, sinFriccion, true);
 
         string menu = CrearMenu();
-        string nivel = CrearNivel(erland, kenji, capaSuelo);
+        string nivel1 = CrearNivel(erland, kenji, capaSuelo,
+            GameSettings.EscenaLaboratorio, "Laboratorio",
+            "NIVEL 1 LABORATORIO",
+            GameSettings.EscenaFavela, false);
+        string nivel2 = CrearNivel(erland, kenji, capaSuelo,
+            GameSettings.EscenaFavela, "Favela",
+            "NIVEL 2",
+            "", true);
 
         EditorBuildSettings.scenes = new[]
         {
             new EditorBuildSettingsScene(menu, true),
-            new EditorBuildSettingsScene(nivel, true),
+            new EditorBuildSettingsScene(nivel1, true),
+            new EditorBuildSettingsScene(nivel2, true),
         };
 
         AssetDatabase.SaveAssets();
         EditorSceneManager.OpenScene(menu);
-        EditorUtility.DisplayDialog("Tatakau", "Proyecto construido.\n\nEscena abierta: MenuPrincipal.\nPoné la vista Game en 16:9 y presioná Play.", "OK");
+        if (!Application.isBatchMode)
+            EditorUtility.DisplayDialog("Tatakau", "Proyecto construido.\n\nEscenas generadas: MenuPrincipal, Escenario01_Laboratorio y Escenario02_Favela.\nPoné la vista Game en 16:9 y presioná Play.", "OK");
     }
 
     // ------------------------------------------------------------------ Importación
@@ -107,7 +119,7 @@ public static class TatakauBuilder
     static void ImportarFondo(string ruta)
     {
         var imp = AssetImporter.GetAtPath(ruta) as TextureImporter;
-        if (imp == null) { Debug.LogError("Tatakau: no se encontró " + ruta); return; }
+        if (imp == null) { Debug.LogWarning("Tatakau: no se encontró el fondo " + ruta); return; }
         imp.textureType = TextureImporterType.Sprite;
         imp.spriteImportMode = SpriteImportMode.Single;
         imp.spritePixelsPerUnit = LeerTamanoPng(ruta).y / 10f; // alto de la imagen = alto de la cámara (10 unidades)
@@ -118,7 +130,26 @@ public static class TatakauBuilder
         imp.SaveAndReimport();
     }
 
-    /// <summary>Pose de ataque: un solo sprite con el pivote en los pies.</summary>
+    static void ImportarPlataforma(string ruta)
+    {
+        var imp = AssetImporter.GetAtPath(ruta) as TextureImporter;
+        if (imp == null) return;
+        imp.textureType = TextureImporterType.Sprite;
+        imp.spriteImportMode = SpriteImportMode.Single;
+        imp.spritePixelsPerUnit = 64f;
+        imp.spriteBorder = new Vector4(8f, 6f, 8f, 6f);
+        imp.filterMode = FilterMode.Point;
+        imp.textureCompression = TextureImporterCompression.Uncompressed;
+        imp.mipmapEnabled = false;
+        imp.alphaIsTransparency = true;
+        var ajustes = new TextureImporterSettings();
+        imp.ReadTextureSettings(ajustes);
+        ajustes.spriteMeshType = SpriteMeshType.FullRect;
+        imp.SetTextureSettings(ajustes);
+        imp.SaveAndReimport();
+    }
+
+    /// <summary>Pose de combate: un solo sprite con el pivote en los pies.</summary>
     static void ImportarPose(string ruta)
     {
         var imp = AssetImporter.GetAtPath(ruta) as TextureImporter;
@@ -139,6 +170,8 @@ public static class TatakauBuilder
 
     static Sprite CargarPose(string nombre) => AssetDatabase.LoadAssetAtPath<Sprite>($"{RutaSprites}/Personajes/{nombre}.png");
 
+    static AudioClip CargarAudio(string nombre) => AssetDatabase.LoadAssetAtPath<AudioClip>($"{RutaAudio}/{nombre}.wav");
+
     static Vector2Int LeerTamanoPng(string ruta)
     {
         byte[] b = File.ReadAllBytes(ruta);
@@ -155,7 +188,11 @@ public static class TatakauBuilder
             .ToArray();
     }
 
-    static Sprite CargarFondo() => AssetDatabase.LoadAssetAtPath<Sprite>($"{RutaSprites}/Escenarios/Laboratorio.png");
+    static Sprite CargarFondo(string nombre)
+    {
+        var s = AssetDatabase.LoadAssetAtPath<Sprite>($"{RutaSprites}/Escenarios/{nombre}.png");
+        return s != null ? s : AssetDatabase.LoadAssetAtPath<Sprite>($"{RutaSprites}/Escenarios/Laboratorio.png");
+    }
 
     static int AsegurarCapa(string nombre)
     {
@@ -191,7 +228,7 @@ public static class TatakauBuilder
     // ------------------------------------------------------------------ Prefabs
 
     static GameObject CrearPrefabLuchador(string nombre, bool miraDerecha, Sprite[] quieto, Sprite[] caminar, Sprite[] salto,
-        Sprite golpe, Sprite patada, int capaSuelo, int capaLuchador, PhysicsMaterial2D material, bool esRival)
+        Sprite golpe, Sprite patada, Sprite cubrirse, int capaSuelo, int capaLuchador, PhysicsMaterial2D material, bool esRival)
     {
         var raiz = new GameObject(nombre) { layer = capaLuchador };
 
@@ -218,6 +255,7 @@ public static class TatakauBuilder
         anim.cuerpo = rb;
         anim.golpe = golpe;
         anim.patada = patada;
+        anim.cubrirse = cubrirse;
 
         var pies = new GameObject("Pies").transform;
         pies.SetParent(raiz.transform, false);
@@ -259,7 +297,8 @@ public static class TatakauBuilder
     {
         var escena = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         CrearCamara();
-        CrearFondo(new Color(0.42f, 0.45f, 0.5f));
+        CrearAudioManager();
+        CrearFondo("Laboratorio", new Color(0.42f, 0.45f, 0.5f));
 
         // Personajes decorativos a los lados
         Decorativo("Erland", Cargar("Erland_Idle"), new Vector3(-5.6f, PisoY, 0f), false);
@@ -270,32 +309,36 @@ public static class TatakauBuilder
         var menu = canvas.gameObject.AddComponent<MenuController>();
 
         var principal = Contenedor("PanelPrincipal", canvas.transform);
-        Texto("Titulo", principal, "TATAKAU", 190, Centro, new Vector2(0, 330), new Vector2(1400, 230), TextAnchor.MiddleCenter, new Color(1f, 0.78f, 0.22f), 6);
-        Texto("Subtitulo", principal, "El torneo del más fuerte", 42, Centro, new Vector2(0, 205), new Vector2(1200, 60), TextAnchor.MiddleCenter, Color.white, 3);
-        var b1 = Boton("Boton1Jugador", principal, "1 JUGADOR  (vs IA)", new Vector2(0, 70), menu.UnJugador);
-        Boton("Boton2Jugadores", principal, "2 JUGADORES", new Vector2(0, -40), menu.DosJugadores);
-        Boton("BotonControles", principal, "CONTROLES", new Vector2(0, -150), menu.AbrirControles);
-        Boton("BotonSalir", principal, "SALIR", new Vector2(0, -260), menu.Salir);
-        Texto("Creditos", principal, "Diseño de Videojuegos · Universidad Fidélitas · Grupo 2", 26, new Vector2(0.5f, 0f), new Vector2(0, 40), new Vector2(1600, 40), TextAnchor.MiddleCenter, new Color(1, 1, 1, 0.75f), 2);
+        Texto("Titulo", principal, "TATAKAU", 175, Centro, new Vector2(0, 360), new Vector2(1400, 210), TextAnchor.MiddleCenter, new Color(1f, 0.78f, 0.22f), 6);
+        Texto("Subtitulo", principal, "El torneo del más fuerte", 40, Centro, new Vector2(0, 245), new Vector2(1200, 55), TextAnchor.MiddleCenter, Color.white, 3);
+        var b1 = Boton("Boton1Jugador", principal, "1 JUGADOR", new Vector2(0, 125), menu.UnJugador, 80f);
+        Boton("Boton2Jugadores", principal, "2 JUGADORES", new Vector2(0, 28), menu.DosJugadores, 80f);
+        var bEscenario = Boton("BotonEscenario", principal, "ESCENARIO: NIVEL 1: LABORATORIO", new Vector2(0, -69), menu.CambiarEscenario, 80f, 32);
+        Boton("BotonControles", principal, "CONTROLES", new Vector2(0, -166), menu.AbrirControles, 80f);
+        var bSonido = Boton("BotonSonido", principal, "SONIDO: ON", new Vector2(0, -263), menu.AlternarSonido, 80f);
+        Boton("BotonSalir", principal, "SALIR", new Vector2(0, -360), menu.Salir, 80f);
 
-        var controles = Panel("PanelControles", canvas.transform, Centro, Vector2.zero, new Vector2(1250, 780), new Color(0.04f, 0.05f, 0.08f, 0.93f));
-        Texto("TituloControles", controles.transform, "CONTROLES", 70, Centro, new Vector2(0, 310), new Vector2(1100, 90), TextAnchor.MiddleCenter, new Color(1f, 0.78f, 0.22f), 4);
+        var controles = Panel("PanelControles", canvas.transform, Centro, Vector2.zero, new Vector2(1280, 820), new Color(0.04f, 0.05f, 0.08f, 0.93f));
+        Texto("TituloControles", controles.transform, "CONTROLES Y NIVELES", 64, Centro, new Vector2(0, 330), new Vector2(1150, 85), TextAnchor.MiddleCenter, new Color(1f, 0.78f, 0.22f), 4);
         Texto("ListaControles", controles.transform,
             "<b>JUGADOR 1 — ERLAND</b>\n" +
             "A / D  moverse        W  saltar\n" +
             "J  golpe        K  patada        L  cubrirse (mantener)\n\n" +
             "<b>JUGADOR 2 — KENJI</b>  (modo 2 jugadores)\n" +
             "Flechas  moverse / saltar\n" +
-            "Num1 o ,  golpe      Num2 o .  patada      Num3 o -  cubrirse\n\n" +
+            "\",\"  golpe        \".\"  patada        \"-\"  cubrirse\n\n" +
             "Esc / P  pausa\n\n" +
-            "<size=28>Al mejor de 3 rondas · 99 segundos por ronda · si se acaba el tiempo gana quien tenga más vida</size>",
-            34, Centro, new Vector2(0, 10), new Vector2(1150, 480), TextAnchor.MiddleCenter, Color.white, 2);
-        var volver = Boton("BotonVolver", controles.transform, "VOLVER", new Vector2(0, -310), menu.CerrarControles);
+            "<size=28><b>Nivel 1 (Laboratorio):</b> cápsulas de energía curan +15 vida y dan +200 pts\n" +
+            "<b>Nivel 2 (Favela):</b> plataformas elevadas y mayor dificultad</size>",
+            32, Centro, new Vector2(0, 15), new Vector2(1180, 520), TextAnchor.MiddleCenter, Color.white, 2);
+        var volver = Boton("BotonVolver", controles.transform, "VOLVER", new Vector2(0, -330), menu.CerrarControles, 80f);
 
         menu.panelPrincipal = principal.gameObject;
         menu.panelControles = controles.gameObject;
         menu.primerBoton = b1;
         menu.botonVolver = volver;
+        menu.textoEscenario = bEscenario.GetComponentInChildren<Text>();
+        menu.textoSonido = bSonido.GetComponentInChildren<Text>();
         eventos.firstSelectedGameObject = b1.gameObject;
 
         string ruta = RutaEscenas + "/MenuPrincipal.unity";
@@ -303,14 +346,16 @@ public static class TatakauBuilder
         return ruta;
     }
 
-    // ------------------------------------------------------------------ Escena: laboratorio
+    // ------------------------------------------------------------------ Escenas de combate
 
-    static string CrearNivel(GameObject prefabErland, GameObject prefabKenji, int capaSuelo)
+    static string CrearNivel(GameObject prefabErland, GameObject prefabKenji, int capaSuelo,
+        string nombreEscena, string nombreFondo, string etiquetaNivel, string siguienteEscena, bool esFavela)
     {
         var escena = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         var cam = CrearCamara();
         cam.gameObject.AddComponent<CameraShake>();
-        CrearFondo(Color.white);
+        CrearAudioManager();
+        CrearFondo(nombreFondo, Color.white);
 
         var suelo = new GameObject("Suelo") { layer = capaSuelo };
         suelo.transform.position = new Vector3(0f, PisoY - 1f, 0f);
@@ -319,6 +364,13 @@ public static class TatakauBuilder
         // Límites del escenario (el GDD pide poder arrinconar al rival)
         Pared("ParedIzquierda", -9.1f);
         Pared("ParedDerecha", 9.1f);
+
+        if (esFavela)
+        {
+            // Mecánica del Nivel 2: plataformas elevadas atravesables desde abajo
+            CrearPlataforma("PlataformaIzquierda", new Vector3(-4.2f, -1.1f, 0f), 3.6f, capaSuelo);
+            CrearPlataforma("PlataformaDerecha", new Vector3(4.2f, -1.1f, 0f), 3.6f, capaSuelo);
+        }
 
         var inicio1 = new GameObject("Inicio_Jugador1").transform;
         inicio1.position = new Vector3(-4f, PisoY + 0.05f, 0f);
@@ -334,6 +386,26 @@ public static class TatakauBuilder
         f1.rival = f2;
         f2.rival = f1;
 
+        // Dificultad progresiva entre Nivel 1 y Nivel 2
+        var iaKenji = kenji.GetComponent<AIController>();
+        if (iaKenji != null)
+        {
+            if (esFavela)
+            {
+                iaKenji.agresividad = 0.82f;
+                iaKenji.probabilidadCubrirse = 0.55f;
+                iaKenji.reaccionMin = 0.14f;
+                iaKenji.reaccionMax = 0.32f;
+            }
+            else
+            {
+                iaKenji.agresividad = 0.60f;
+                iaKenji.probabilidadCubrirse = 0.42f;
+                iaKenji.reaccionMin = 0.20f;
+                iaKenji.reaccionMax = 0.46f;
+            }
+        }
+
         // ---------- HUD
         var canvas = CrearCanvas("HUD");
         CrearEventSystem();
@@ -345,6 +417,8 @@ public static class TatakauBuilder
         BarraVida("BarraJ2", canvas.transform, new Vector2(1f, 1f), new Vector2(-450f, -75f), out hud.vida2, out hud.retraso2);
         hud.nombre1 = Texto("NombreJ1", canvas.transform, "ERLAND", 38, new Vector2(0f, 1f), new Vector2(450f, -128f), new Vector2(780f, 50f), TextAnchor.MiddleLeft, Color.white, 3);
         hud.nombre2 = Texto("NombreJ2", canvas.transform, "KENJI", 38, new Vector2(1f, 1f), new Vector2(-450f, -128f), new Vector2(780f, 50f), TextAnchor.MiddleRight, Color.white, 3);
+        hud.puntaje1 = Texto("PuntajeJ1", canvas.transform, "PTS: 0", 26, new Vector2(0f, 1f), new Vector2(450f, -165f), new Vector2(780f, 36f), TextAnchor.MiddleLeft, new Color(1f, 0.86f, 0.4f), 2);
+        hud.puntaje2 = Texto("PuntajeJ2", canvas.transform, "PTS: 0", 26, new Vector2(1f, 1f), new Vector2(-450f, -165f), new Vector2(780f, 36f), TextAnchor.MiddleRight, new Color(1f, 0.86f, 0.4f), 2);
         hud.rondas1 = new[]
         {
             Panel("RondaJ1_1", canvas.transform, new Vector2(0f, 1f), new Vector2(822f, -128f), new Vector2(26f, 26f), Color.gray),
@@ -357,6 +431,7 @@ public static class TatakauBuilder
         };
         var marcoTiempo = Panel("MarcoTiempo", canvas.transform, new Vector2(0.5f, 1f), new Vector2(0f, -82f), new Vector2(150f, 112f), new Color(0f, 0f, 0f, 0.85f));
         hud.textoTiempo = Texto("Tiempo", marcoTiempo.transform, "99", 82, Centro, Vector2.zero, new Vector2(150f, 112f), TextAnchor.MiddleCenter, Color.white, 3);
+        hud.textoNivel = Texto("EtiquetaNivel", canvas.transform, etiquetaNivel, 24, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(900f, 36f), TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.9f), 2);
         hud.textoMensaje = Texto("Mensaje", canvas.transform, "", 140, Centro, new Vector2(0f, 120f), new Vector2(1800f, 220f), TextAnchor.MiddleCenter, new Color(1f, 0.82f, 0.25f), 7);
         hud.textoAyuda = Texto("Ayuda", canvas.transform, "", 26, new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(1900f, 40f), TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.85f), 2);
 
@@ -368,27 +443,41 @@ public static class TatakauBuilder
         rondas.inicio1 = inicio1;
         rondas.inicio2 = inicio2;
         rondas.hud = hud;
+        rondas.etiquetaNivel = etiquetaNivel;
+        rondas.siguienteEscena = siguienteEscena;
         var pausa = gm.AddComponent<PauseMenu>();
         pausa.partida = rondas;
+
+        if (!esFavela)
+        {
+            // Mecánica del Nivel 1: cápsulas de energía que aparecen en el laboratorio
+            var goCapsula = new GameObject("CapsulaEnergia");
+            var capsula = goCapsula.AddComponent<CapsulaEnergia>();
+            capsula.partida = rondas;
+        }
 
         // ---------- Pausa
         var panelPausa = Panel("PanelPausa", canvas.transform, Vector2.zero, Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.72f));
         Estirar(panelPausa.rectTransform);
-        Texto("TituloPausa", panelPausa.transform, "PAUSA", 120, Centro, new Vector2(0f, 230f), new Vector2(1000f, 160f), TextAnchor.MiddleCenter, new Color(1f, 0.78f, 0.22f), 6);
-        Boton("BotonContinuar", panelPausa.transform, "CONTINUAR", new Vector2(0f, 50f), pausa.Continuar);
-        Boton("BotonReiniciar", panelPausa.transform, "REINICIAR PELEA", new Vector2(0f, -60f), pausa.Reiniciar);
-        Boton("BotonMenuPausa", panelPausa.transform, "MENÚ PRINCIPAL", new Vector2(0f, -170f), pausa.IrAlMenu);
+        Texto("TituloPausa", panelPausa.transform, "PAUSA", 120, Centro, new Vector2(0f, 260f), new Vector2(1000f, 160f), TextAnchor.MiddleCenter, new Color(1f, 0.78f, 0.22f), 6);
+        Boton("BotonContinuar", panelPausa.transform, "CONTINUAR", new Vector2(0f, 100f), pausa.Continuar);
+        Boton("BotonReiniciar", panelPausa.transform, "REINICIAR PELEA", new Vector2(0f, -10f), pausa.Reiniciar);
+        var bSonidoPausa = Boton("BotonSonidoPausa", panelPausa.transform, "SONIDO: ON", new Vector2(0f, -120f), pausa.AlternarSonido);
+        Boton("BotonMenuPausa", panelPausa.transform, "MENÚ PRINCIPAL", new Vector2(0f, -230f), pausa.IrAlMenu);
         pausa.panel = panelPausa.gameObject;
+        pausa.textoSonido = bSonidoPausa.GetComponentInChildren<Text>();
 
         // ---------- Resultado
         var panelResultado = Panel("PanelResultado", canvas.transform, Vector2.zero, Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.78f));
         Estirar(panelResultado.rectTransform);
-        rondas.textoResultado = Texto("TextoResultado", panelResultado.transform, "¡VICTORIA!", 120, Centro, new Vector2(0f, 190f), new Vector2(1600f, 300f), TextAnchor.MiddleCenter, new Color(1f, 0.78f, 0.22f), 6);
-        Boton("BotonRevancha", panelResultado.transform, "REVANCHA", new Vector2(0f, -60f), rondas.Revancha);
-        Boton("BotonMenuResultado", panelResultado.transform, "MENÚ PRINCIPAL", new Vector2(0f, -170f), rondas.VolverAlMenu);
+        rondas.textoResultado = Texto("TextoResultado", panelResultado.transform, "¡VICTORIA!", 110, Centro, new Vector2(0f, 230f), new Vector2(1600f, 340f), TextAnchor.MiddleCenter, new Color(1f, 0.78f, 0.22f), 6);
+        var bSiguiente = Boton("BotonSiguienteNivel", panelResultado.transform, "SIGUIENTE NIVEL  (FAVELA)", new Vector2(0f, 10f), rondas.SiguienteNivel, 86f, 34);
+        Boton("BotonRevancha", panelResultado.transform, "REVANCHA", new Vector2(0f, -100f), rondas.Revancha, 86f);
+        Boton("BotonMenuResultado", panelResultado.transform, "MENÚ PRINCIPAL", new Vector2(0f, -210f), rondas.VolverAlMenu, 86f);
         rondas.panelResultado = panelResultado.gameObject;
+        rondas.botonSiguienteNivel = bSiguiente.gameObject;
 
-        string ruta = RutaEscenas + "/Escenario01_Laboratorio.unity";
+        string ruta = $"{RutaEscenas}/{nombreEscena}.unity";
         EditorSceneManager.SaveScene(escena, ruta);
         return ruta;
     }
@@ -408,13 +497,58 @@ public static class TatakauBuilder
         return cam;
     }
 
-    static void CrearFondo(Color tinte)
+    static AudioManager CrearAudioManager()
     {
-        var go = new GameObject("Fondo_Laboratorio");
+        var go = new GameObject("AudioManager");
+        var am = go.AddComponent<AudioManager>();
+        am.musicaMenu = CargarAudio("Musica_Menu");
+        am.musicaCombate = CargarAudio("Musica_Combate");
+        am.golpe = CargarAudio("SFX_Golpe");
+        am.patada = CargarAudio("SFX_Patada");
+        am.impacto = CargarAudio("SFX_Impacto");
+        am.impactoFuerte = CargarAudio("SFX_ImpactoFuerte");
+        am.bloqueo = CargarAudio("SFX_Bloqueo");
+        am.salto = CargarAudio("SFX_Salto");
+        am.ronda = CargarAudio("SFX_Ronda");
+        am.pelea = CargarAudio("SFX_Pelea");
+        am.ko = CargarAudio("SFX_KO");
+        am.victoria = CargarAudio("SFX_Victoria");
+        am.capsula = CargarAudio("SFX_Capsula");
+        am.boton = CargarAudio("SFX_Boton");
+        return am;
+    }
+
+    static void CrearFondo(string nombreFondo, Color tinte)
+    {
+        var go = new GameObject("Fondo_" + nombreFondo);
         var sr = go.AddComponent<SpriteRenderer>();
-        sr.sprite = CargarFondo();
+        sr.sprite = CargarFondo(nombreFondo);
         sr.color = tinte;
         sr.sortingOrder = -10;
+    }
+
+    static void CrearPlataforma(string nombre, Vector3 posicion, float ancho, int capaSuelo)
+    {
+        var go = new GameObject(nombre) { layer = capaSuelo };
+        go.transform.position = posicion;
+
+        var sr = go.AddComponent<SpriteRenderer>();
+        var sp = AssetDatabase.LoadAssetAtPath<Sprite>($"{RutaSprites}/Escenarios/Plataforma.png");
+        sr.sprite = sp;
+        sr.sortingOrder = 2;
+        if (sp != null)
+        {
+            sr.drawMode = SpriteDrawMode.Sliced;
+            sr.size = new Vector2(ancho, 0.36f);
+        }
+
+        var col = go.AddComponent<BoxCollider2D>();
+        col.size = new Vector2(ancho, 0.32f);
+        col.usedByEffector = true;
+
+        var eff = go.AddComponent<PlatformEffector2D>();
+        eff.useOneWay = true;
+        eff.surfaceArc = 160f;
     }
 
     static void Decorativo(string nombre, Sprite[] frames, Vector3 posicion, bool voltear)
@@ -519,9 +653,9 @@ public static class TatakauBuilder
         return t;
     }
 
-    static Button Boton(string nombre, Transform padre, string texto, Vector2 posicion, UnityAction accion)
+    static Button Boton(string nombre, Transform padre, string texto, Vector2 posicion, UnityAction accion, float alto = 90f, int tamanoFuente = 38)
     {
-        var img = Panel(nombre, padre, Centro, posicion, new Vector2(580f, 90f), Color.white);
+        var img = Panel(nombre, padre, Centro, posicion, new Vector2(620f, alto), Color.white);
         var borde = img.gameObject.AddComponent<Outline>();
         borde.effectColor = new Color(1f, 0.65f, 0.2f, 0.8f);
         borde.effectDistance = new Vector2(3f, 3f);
@@ -535,7 +669,7 @@ public static class TatakauBuilder
         colores.fadeDuration = 0.08f;
         b.colors = colores;
 
-        var t = Texto("Texto", img.transform, texto, 40, Centro, Vector2.zero, Vector2.zero, TextAnchor.MiddleCenter, Color.white, 2);
+        var t = Texto("Texto", img.transform, texto, tamanoFuente, Centro, Vector2.zero, Vector2.zero, TextAnchor.MiddleCenter, Color.white, 2);
         Estirar(t.rectTransform);
 
         UnityEventTools.AddPersistentListener(b.onClick, accion);

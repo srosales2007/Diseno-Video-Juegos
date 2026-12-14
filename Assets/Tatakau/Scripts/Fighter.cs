@@ -41,6 +41,7 @@ public class Fighter : MonoBehaviour
     public LayerMask capaSuelo;
 
     public float Vida { get; private set; }
+    public int Puntaje { get; private set; }
     public bool KO => Vida <= 0f;
     public bool EnSuelo { get; private set; }
     public bool EstaAtacando { get; private set; }
@@ -61,9 +62,12 @@ public class Fighter : MonoBehaviour
     float aturdido;
     float empujeRestante;
     float destello;
+    float pulsoEscudo;
     Color colorDestello;
+    SpriteRenderer escudoVisual;
 
-    static readonly Color ColorCubierto = new Color(0.6f, 0.8f, 1f);
+    static readonly Color ColorCubierto = new Color(0.6f, 0.85f, 1f);
+    static Sprite spriteEscudo;
 
     void Awake()
     {
@@ -74,6 +78,37 @@ public class Fighter : MonoBehaviour
         colorBase = sprite.color;
         spriteBase = sprite.transform.localPosition;
         Vida = vidaMax;
+        CrearEscudoVisual();
+    }
+
+    void CrearEscudoVisual()
+    {
+        if (spriteEscudo == null) spriteEscudo = CrearSpriteEscudo();
+        var go = new GameObject("EscudoGuardia");
+        go.transform.SetParent(transform, false);
+        escudoVisual = go.AddComponent<SpriteRenderer>();
+        escudoVisual.sprite = spriteEscudo;
+        escudoVisual.sortingOrder = sprite.sortingOrder + 2;
+        escudoVisual.enabled = false;
+    }
+
+    public void SumarPuntos(int puntos)
+    {
+        Puntaje = Mathf.Max(0, Puntaje + puntos);
+    }
+
+    public void ReiniciarPuntaje()
+    {
+        Puntaje = 0;
+    }
+
+    public void Curar(float cantidad)
+    {
+        if (KO) return;
+        Vida = Mathf.Min(vidaMax, Vida + cantidad);
+        destello = 0.16f;
+        colorDestello = new Color(0.45f, 1f, 0.6f);
+        VidaCambio?.Invoke(this);
     }
 
     public void ActivarControl(bool activo)
@@ -91,7 +126,8 @@ public class Fighter : MonoBehaviour
         rb.velocity = Vector2.zero;
         Vida = vidaMax;
         EstaAtacando = EstaCubierto = false;
-        aturdido = empujeRestante = destello = 0f;
+        aturdido = empujeRestante = destello = pulsoEscudo = 0f;
+        if (escudoVisual) escudoVisual.enabled = false;
         ResetearSprite();
         VidaCambio?.Invoke(this);
     }
@@ -123,7 +159,11 @@ public class Fighter : MonoBehaviour
         {
             if (entrada.Golpe) ataque = StartCoroutine(Atacar(false));
             else if (entrada.Patada) ataque = StartCoroutine(Atacar(true));
-            else if (entrada.Saltar && EnSuelo) rb.velocity = new Vector2(rb.velocity.x, fuerzaSalto);
+            else if (entrada.Saltar && EnSuelo)
+            {
+                rb.velocity = new Vector2(rb.velocity.x, fuerzaSalto);
+                AudioManager.Instancia?.TocarSalto();
+            }
         }
 
         Animar(entrada.Horizontal);
@@ -147,14 +187,42 @@ public class Fighter : MonoBehaviour
 
     void LateUpdate()
     {
+        if (pulsoEscudo > 0f) pulsoEscudo = Mathf.MoveTowards(pulsoEscudo, 0f, Time.deltaTime * 4f);
+
         if (destello > 0f)
         {
             destello -= Time.deltaTime;
             sprite.color = colorDestello;
         }
+        else if (EstaCubierto)
+        {
+            float tinte = animador != null && animador.cubrirse != null ? 0.35f : 0.7f;
+            sprite.color = Color.Lerp(colorBase, ColorCubierto, tinte);
+        }
         else
         {
-            sprite.color = EstaCubierto ? Color.Lerp(colorBase, ColorCubierto, 0.7f) : colorBase;
+            sprite.color = colorBase;
+        }
+
+        if (escudoVisual != null)
+        {
+            bool mostrar = EstaCubierto && !KO;
+            escudoVisual.enabled = mostrar;
+            if (mostrar)
+            {
+                escudoVisual.transform.localPosition = new Vector3(Mirada * 0.85f, 1.65f, 0f);
+                escudoVisual.flipX = Mirada < 0;
+                float escala = 1f + pulsoEscudo * 0.28f;
+                escudoVisual.transform.localScale = new Vector3(1.1f * escala, 2.3f * escala, 1f);
+                float alfa = 0.42f + Mathf.Sin(Time.time * 8f) * 0.1f + pulsoEscudo * 0.45f;
+                escudoVisual.color = new Color(0.45f, 0.88f, 1f, Mathf.Clamp01(alfa));
+            }
+        }
+
+        if (!EstaAtacando && !KO)
+        {
+            float retrocesoGuardia = EstaCubierto ? -Mirada * (0.08f + pulsoEscudo * 0.18f) : 0f;
+            sprite.transform.localPosition = spriteBase + new Vector3(retrocesoGuardia, 0f, 0f);
         }
     }
 
@@ -162,13 +230,16 @@ public class Fighter : MonoBehaviour
     {
         if (animador == null) return;
         if (!EnSuelo) animador.Reproducir(SpriteAnimator.Estado.Salto);
-        else if (Mathf.Abs(h) > 0.1f && PuedeActuar && !EstaCubierto && !EstaAtacando) animador.Reproducir(SpriteAnimator.Estado.Caminar);
+        else if (EstaCubierto && PuedeActuar) animador.Reproducir(SpriteAnimator.Estado.Cubrirse);
+        else if (Mathf.Abs(h) > 0.1f && PuedeActuar && !EstaAtacando) animador.Reproducir(SpriteAnimator.Estado.Caminar);
         else animador.Reproducir(SpriteAnimator.Estado.Quieto);
     }
 
     IEnumerator Atacar(bool esPatada)
     {
         EstaAtacando = true;
+        if (esPatada) AudioManager.Instancia?.TocarPatada();
+        else AudioManager.Instancia?.TocarGolpe();
         float duracion = esPatada ? duracionPatada : duracionGolpe;
         float alcance = esPatada ? alcancePatada : alcanceGolpe;
         float dano = esPatada ? danoPatada : danoGolpe;
@@ -218,8 +289,10 @@ public class Fighter : MonoBehaviour
         {
             if (col.GetComponentInParent<Fighter>() == rival)
             {
-                Vector3 punto = new Vector3(rival.transform.position.x - Mirada * 0.5f, transform.position.y + centro.y - transform.position.y, 0f);
+                bool rivalBloqueo = rival.EstaCubierto;
+                Vector3 punto = new Vector3(rival.transform.position.x - Mirada * 0.5f, centro.y, 0f);
                 rival.RecibirDano(dano, Mirada, esPatada, punto);
+                SumarPuntos(rivalBloqueo ? 25 : (esPatada ? 150 : 100));
                 return true;
             }
         }
@@ -245,9 +318,12 @@ public class Fighter : MonoBehaviour
         if (bloqueado)
         {
             empujeRestante = 0.12f;
+            pulsoEscudo = 1f;
+            SumarPuntos(50);
             rb.velocity = new Vector2(direccion * empuje * 0.5f, rb.velocity.y);
-            HitSpark.Crear(puntoImpacto, new Color(0.5f, 0.85f, 1f), 0.8f);
+            HitSpark.Crear(puntoImpacto, new Color(0.5f, 0.85f, 1f), 0.95f);
             CameraShake.Sacudir(0.04f);
+            AudioManager.Instancia?.TocarBloqueo();
         }
         else
         {
@@ -255,11 +331,13 @@ public class Fighter : MonoBehaviour
             rb.velocity = new Vector2(direccion * empuje * (fuerte ? 1.4f : 1f), fuerte ? 3f : 1.5f);
             HitSpark.Crear(puntoImpacto, new Color(1f, 0.85f, 0.4f), fuerte ? 1.5f : 1.1f);
             CameraShake.Sacudir(fuerte ? 0.18f : 0.1f);
+            AudioManager.Instancia?.TocarImpacto(fuerte);
         }
 
         if (KO)
         {
             rb.velocity = new Vector2(direccion * 6f, 6f);
+            AudioManager.Instancia?.TocarKO();
             StartCoroutine(CaerKO(direccion));
         }
 
@@ -283,6 +361,30 @@ public class Fighter : MonoBehaviour
         if (animador) animador.forzado = null;
         sprite.transform.localPosition = spriteBase;
         sprite.transform.localRotation = Quaternion.identity;
+    }
+
+    static Sprite CrearSpriteEscudo()
+    {
+        const int ancho = 48;
+        const int alto = 96;
+        var tex = new Texture2D(ancho, alto, TextureFormat.RGBA32, false);
+        for (int y = 0; y < alto; y++)
+        {
+            float ny = (y + 0.5f) / alto * 2f - 1f;
+            for (int x = 0; x < ancho; x++)
+            {
+                float nx = (x + 0.5f) / ancho; // 0 = atrás, 1 = borde frontal del arco
+                float arco = 0.85f - ny * ny * 0.55f;
+                float dist = Mathf.Abs(nx - arco);
+                float borde = Mathf.Clamp01(1f - dist / 0.18f);
+                float brillo = nx < arco ? Mathf.Clamp01(1f - (arco - nx) / 0.55f) * 0.35f : 0f;
+                float recorteY = Mathf.Clamp01(1f - Mathf.Pow(Mathf.Abs(ny), 4f));
+                float a = Mathf.Clamp01((borde + brillo) * recorteY);
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+            }
+        }
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, ancho, alto), new Vector2(0.5f, 0.5f), alto);
     }
 
     void OnDrawGizmosSelected()

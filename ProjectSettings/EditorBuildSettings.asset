@@ -11,4 +11,7 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Tatakau/Scenes/Escenario01_Laboratorio.unity
     guid: afaf82c50d5087647bb21cf1125d83cc
+  - enabled: 1
+    path: Assets/Tatakau/Scenes/Escenario02_Favela.unity
+    guid: ac1e715a4df5f0b4dbcb04c45fe08cb7
   m_configObjects: {}

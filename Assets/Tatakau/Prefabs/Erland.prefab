@@ -120,6 +120,7 @@ MonoBehaviour:
   - {fileID: 8389143691219431972, guid: c97169642a9517d459d47df66b61c165, type: 3}
   golpe: {fileID: 21300000, guid: 2456a92b8ccf8bc4cb7fd739c5dcaeef, type: 3}
   patada: {fileID: 21300000, guid: 278a28c61168e18469df2e571de7caff, type: 3}
+  cubrirse: {fileID: 21300000, guid: d950ea3e0d4fc8f42b0335fce2ce1db8, type: 3}
   forzado: {fileID: 0}
   fpsQuieto: 8
   fpsCaminar: 11

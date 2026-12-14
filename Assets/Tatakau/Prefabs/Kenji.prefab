@@ -310,10 +310,23 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   quieto:
   - {fileID: 1528275196819824601, guid: baa1feb9b0239574d9d816c62484a87d, type: 3}
-  caminar: []
-  salto: []
+  caminar:
+  - {fileID: -2190039109153749185, guid: d705264f35cccc8429e1150552465a11, type: 3}
+  - {fileID: 2658577328821967871, guid: d705264f35cccc8429e1150552465a11, type: 3}
+  - {fileID: -5982158450466638418, guid: d705264f35cccc8429e1150552465a11, type: 3}
+  - {fileID: 1011807647841098570, guid: d705264f35cccc8429e1150552465a11, type: 3}
+  - {fileID: -4621183662076550452, guid: d705264f35cccc8429e1150552465a11, type: 3}
+  - {fileID: -8259146637265830542, guid: d705264f35cccc8429e1150552465a11, type: 3}
+  salto:
+  - {fileID: 9047790776917905206, guid: 68aab6a3749a5f0419aa93f16ede28d6, type: 3}
+  - {fileID: 3847963816297669979, guid: 68aab6a3749a5f0419aa93f16ede28d6, type: 3}
+  - {fileID: -3288161007842154614, guid: 68aab6a3749a5f0419aa93f16ede28d6, type: 3}
+  - {fileID: -4237260782515835510, guid: 68aab6a3749a5f0419aa93f16ede28d6, type: 3}
+  - {fileID: -8329423722544480671, guid: 68aab6a3749a5f0419aa93f16ede28d6, type: 3}
+  - {fileID: -1859236077690154699, guid: 68aab6a3749a5f0419aa93f16ede28d6, type: 3}
   golpe: {fileID: 21300000, guid: e17b15a48d0efeb41bbe656bd17dbe9d, type: 3}
   patada: {fileID: 21300000, guid: ff3cb6f8d8c7ae54db88078a2d1dbf5a, type: 3}
+  cubrirse: {fileID: 21300000, guid: 2b98745eb9d979249a04ed1afb10e4ca, type: 3}
   forzado: {fileID: 0}
   fpsQuieto: 8
   fpsCaminar: 11
